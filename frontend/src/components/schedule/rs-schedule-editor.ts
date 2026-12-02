@@ -108,7 +108,7 @@ export class RsScheduleEditor extends LitElement {
   @property({ type: String }) public roomId = "";
   @property({ attribute: false }) public rooms: Record<string, RoomConfig> = {};
   /** "cover" for a cover schedule, "climate" for a room temperature one, "" = from its use. */
-  @property({ type: String }) public kind: "" | "climate" | "cover" = "";
+  @property({ type: String }) public kind: "" | "climate" | "cover" | "dehumidifier" = "";
   @property({ type: String }) public scheduleOffAction: "eco" | "off" = "eco";
   /** Global control mode: only MPC rooms pre-heat (block `preheat`). */
   @property({ type: String }) public controlMode: "mpc" | "bangbang" = "mpc";
@@ -715,6 +715,12 @@ export class RsScheduleEditor extends LitElement {
       .map((r) => this._using(r));
   }
 
+  private _dehumidifierUsers(rooms: Record<string, RoomConfig> = this._rooms): UsingRoom[] {
+    return Object.values(rooms)
+      .filter((r) => r.dehumidifier_schedule_entity === this.entityId)
+      .map((r) => this._using(r));
+  }
+
   private _coverUsers(rooms: Record<string, RoomConfig> = this._rooms): UsingRoom[] {
     return Object.values(rooms)
       .filter((r) => this._uses(r.cover_schedules))
@@ -727,6 +733,7 @@ export class RsScheduleEditor extends LitElement {
 
   /** Rooms using the helper the way this page edits it. */
   private _users(rooms: Record<string, RoomConfig> = this._rooms): UsingRoom[] {
+    if (this.kind === "dehumidifier") return this._dehumidifierUsers(rooms);
     return this._cover ? this._coverUsers(rooms) : this._climateUsers(rooms);
   }
 
@@ -806,6 +813,16 @@ export class RsScheduleEditor extends LitElement {
   }
 
   private _lookFactory(rooms: RoomConfig[]) {
+    if (this.kind === "dehumidifier") {
+      const days = this._dayNames("long");
+      return (block: ScheduleBlock, day: number): BlockLook => ({
+        label: "",
+        short: "",
+        description: `${days[day]} ${hm(block.start)}–${hm(block.end)}`,
+        color: "var(--primary-color)",
+        tint: 30,
+      });
+    }
     if (this._cover) return this._coverLook();
     const coolOnly = rooms.length > 0 && rooms.every((r) => r.climate_mode === "cool_only");
     const ref = rooms[0];
@@ -928,6 +945,7 @@ export class RsScheduleEditor extends LitElement {
 
   /** One helper for room temperature in some rooms and for covers in others. */
   private _renderMixedNotice() {
+    if (this.kind === "dehumidifier") return nothing;
     const climate = this._climateUsers();
     const cover = this._coverUsers();
     if (!climate.length || !cover.length) return nothing;
@@ -1057,6 +1075,12 @@ export class RsScheduleEditor extends LitElement {
 
   private _renderLegend(modeRooms: RoomConfig[]) {
     const l = this.hass.language;
+    if (this.kind === "dehumidifier") {
+      return html`<div class="legend">
+        <span><i class="swatch" style="--swatch:var(--primary-color);--swatch-tint:30%"></i><b>${localize("schedule_editor.dehumidifier_active", l)}</b></span>
+        <span><i class="swatch" style="--swatch:var(--secondary-text-color);--swatch-tint:0%"></i><b>${localize("schedule_editor.dehumidifier_inactive", l)}</b></span>
+      </div>`;
+    }
     if (this._cover) {
       return html`<div class="legend">
         <span
@@ -1269,7 +1293,8 @@ export class RsScheduleEditor extends LitElement {
       .nextDayName=${names[(open.day + 1) % 7]}
       .blockKey=${open.key}
       .cover=${this._cover}
-      .preheatSides=${preheatSides}
+      .timeOnly=${this.kind === "dehumidifier"}
+      .preheatSides=${this.kind === "dehumidifier" ? "" : preheatSides}
       .gateOnly=${this._cover && users.length > 0 && users.every((u) => u.coverMode === "gate")}
       @block-position=${this._onFormPosition}
       @block-preheat=${this._onFormPreheat}

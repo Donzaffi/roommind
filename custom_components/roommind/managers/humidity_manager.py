@@ -199,6 +199,12 @@ def humidity_device_claims(
                 continue
             if opposite:
                 continue
+            # A configured dehumidifier schedule is an additional room-local gate.
+            # No schedule configured keeps the pre-existing unrestricted behaviour.
+            if entity_id == dehum:
+                schedule_entity = room.get("dehumidifier_schedule_entity") or ""
+                if schedule_entity and getattr(get_state(schedule_entity), "state", None) != "on":
+                    continue
             other_on = bool(other) and getattr(get_state(other), "state", None) == "on"
             wanted[entity_id] = wanted.get(entity_id, False) or (past and not other_on)
     for entity_id in blocked:

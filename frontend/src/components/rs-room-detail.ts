@@ -54,7 +54,13 @@ import { NO_OVERRIDE, type EffectiveOverride } from "../utils/override";
 import { tokens } from "../styles/tokens";
 
 type EditableSection =
-  ScheduleCardPart | "devices" | "sensors" | "presence" | "covers" | "heatSource";
+  | ScheduleCardPart
+  | "dehumidifierSchedule"
+  | "devices"
+  | "sensors"
+  | "presence"
+  | "covers"
+  | "heatSource";
 
 type RoomFields = Record<string, unknown>;
 
@@ -120,6 +126,7 @@ const ROOM_FIELDS: [string, RoomFieldSync][] = [
   ["humidity_max", plain("_humidityMax", (c) => c?.humidity_max ?? null)],
   ["humidity_min", plain("_humidityMin", (c) => c?.humidity_min ?? null)],
   ["dehumidifier_entity", plain("_dehumidifierEntity", (c) => c?.dehumidifier_entity ?? "")],
+  ["dehumidifier_schedule_entity", plain("_dehumidifierScheduleEntity", (c) => c?.dehumidifier_schedule_entity ?? "")],
   ["humidifier_entity", plain("_humidifierEntity", (c) => c?.humidifier_entity ?? "")],
   ["solar_sensor", plain("_solarSensor", (c) => c?.solar_sensor ?? "")],
   ["room_fan_entity", plain("_roomFanEntity", (c) => c?.room_fan_entity ?? "")],
@@ -304,6 +311,7 @@ export class RsRoomDetail extends LitElement {
   @state() private _climateMode: ClimateMode = "auto";
   @state() private _schedules: ScheduleEntry[] = [];
   @state() private _scheduleSelectorEntity = "";
+  @state() private _dehumidifierScheduleEntity = "";
   @state() private _comfortHeat = 21.0;
   @state() private _comfortCool = 24.0;
   @state() private _ecoHeat = 17.0;
@@ -730,6 +738,20 @@ export class RsRoomDetail extends LitElement {
         ></rs-schedule-settings>
       </rs-list-card>
 
+      ${this._dehumidifierEntity ? html`<rs-list-card
+        .heading=${localize("detail.dehumidifier_schedule.title", l)}
+        @edit-click=${() => (this._editing = "dehumidifierSchedule")}
+      >
+        <rs-schedule-settings
+          .hass=${this.hass}
+          .kind=${"dehumidifier"}
+          .schedules=${this._dehumidifierScheduleEntity ? [{ entity_id: this._dehumidifierScheduleEntity }] : []}
+          .rooms=${this.rooms}
+          .roomId=${this.area.area_id}
+          .editing=${false}
+        ></rs-schedule-settings>
+      </rs-list-card>` : nothing}
+
       <rs-list-card
         .heading=${localize("room.section.devices", l)}
         .aside=${deviceCount ? localize(deviceCount === 1 ? "detail.devices.count_one" : "detail.devices.count", l, { count: deviceCount }) : ""}
@@ -952,6 +974,30 @@ export class RsRoomDetail extends LitElement {
             .roomId=${this.area.area_id}
             @schedules-changed=${this._onSchedulesChanged}
             @schedule-selector-changed=${this._onScheduleSelectorChanged}
+            @open-schedule-editor=${this._onOpenScheduleEditor}
+          ></rs-schedule-settings>
+        </rs-edit-dialog>`;
+      case "dehumidifierSchedule":
+        return html`<rs-edit-dialog
+          open
+          icon="mdi:water-percent"
+          .heading=${localize("detail.dehumidifier_schedule.title", lang)}
+          .error=${this._error}
+          @rs-dialog-closed=${this._closeEdit}
+        >
+          <rs-schedule-settings
+            .hass=${this.hass}
+            .kind=${"dehumidifier"}
+            .maxSchedules=${1}
+            .schedules=${this._dehumidifierScheduleEntity ? [{ entity_id: this._dehumidifierScheduleEntity }] : []}
+            .editing=${true}
+            .roomName=${`${this._displayName || this.area.name} · ${localize("detail.dehumidifier_schedule.title", lang)}`}
+            .rooms=${this.rooms}
+            .roomId=${this.area.area_id}
+            @schedules-changed=${(e: CustomEvent<{ value: ScheduleEntry[] }>) => {
+              this._dehumidifierScheduleEntity = e.detail.value[0]?.entity_id ?? "";
+              this._autoSave();
+            }}
             @open-schedule-editor=${this._onOpenScheduleEditor}
           ></rs-schedule-settings>
         </rs-edit-dialog>`;
@@ -1242,7 +1288,7 @@ export class RsRoomDetail extends LitElement {
    * helper's assignment) goes out first, the page switch unmounts this element.
    */
   private async _onOpenScheduleEditor(
-    e: CustomEvent<{ entityId: string; kind?: "climate" | "cover" }>,
+    e: CustomEvent<{ entityId: string; kind?: "climate" | "cover" | "dehumidifier" }>,
   ) {
     e.stopPropagation();
     if (this._saveDebounce) {
@@ -1250,13 +1296,14 @@ export class RsRoomDetail extends LitElement {
       this._saveDebounce = undefined;
       await this._doSave();
     }
+    const kind = e.detail.kind ?? (this._editing === "dehumidifierSchedule" ? "dehumidifier" : "climate");
     this._editing = null;
     this.dispatchEvent(
       new CustomEvent("open-schedule-editor", {
         detail: {
           entityId: e.detail.entityId,
           areaId: this.area.area_id,
-          kind: e.detail.kind ?? "climate",
+          kind,
         },
         bubbles: true,
         composed: true,

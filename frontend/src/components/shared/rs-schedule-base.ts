@@ -7,7 +7,7 @@ import { property } from "lit/decorators.js";
 import type { HomeAssistant, RoomConfig } from "../../types";
 import { localize } from "../../utils/localize";
 import { getSelectValue, openEntityInfo } from "../../utils/events";
-import { roomNameOf, usageText, type ScheduleKind } from "../../utils/schedule-usage";
+import { roomNameOf, scheduleUsage, usageText, type ScheduleKind } from "../../utils/schedule-usage";
 import "./rs-icon-button";
 import "./rs-field";
 import "./rs-list-row";
@@ -22,7 +22,7 @@ export abstract class RsScheduleBase extends LitElement {
   @property({ type: String }) public roomId = "";
 
   /** Which list of the room this component edits. */
-  protected abstract readonly _kind: ScheduleKind;
+  protected abstract get _kind(): ScheduleKind;
 
   /** "Auch in Küche · Rollläden: Wohnzimmer" for a helper in this room's list, "" if only here. */
   protected _usage(entityId: string): string {
@@ -238,9 +238,15 @@ export abstract class RsScheduleBase extends LitElement {
 
   protected _getAvailableEntities(usedIds: Set<string>): string[] {
     if (!this.hass?.states) return [];
-    return Object.keys(this.hass.states).filter(
-      (id) => id.startsWith("schedule.") && !usedIds.has(id),
-    );
+    return Object.keys(this.hass.states).filter((id) => {
+      if (!id.startsWith("schedule.") || usedIds.has(id)) return false;
+      const usage = scheduleUsage(this.rooms, id);
+      // A room-local dehumidifier plan must not silently become shared with another room.
+      if (this._kind === "dehumidifier" && usage.dehumidifier.length > 0) return false;
+      return !(Object.entries(usage) as [ScheduleKind, string[]][]).some(
+        ([kind, rooms]) => kind !== this._kind && rooms.length > 0,
+      );
+    });
   }
 
   protected _getFriendlyName(entityId: string): string {

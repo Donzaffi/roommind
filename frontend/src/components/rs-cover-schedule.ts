@@ -22,7 +22,9 @@ export class RsCoverSchedule extends RsScheduleBase {
   @property({ type: String }) public roomName = "";
 
   @state() private _creating = false;
-  protected readonly _kind = "cover";
+  protected get _kind() {
+    return "cover" as const;
+  }
 
   static styles = [
     tokens,

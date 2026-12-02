@@ -207,6 +207,8 @@ export interface RoomConfig {
   humidity_min?: number | null;
   /** humidifier.*, switch.* or input_boolean.* RoomMind runs past the limits. */
   dehumidifier_entity?: string;
+  /** Optional schedule.* helper that gates dehumidification in this room. */
+  dehumidifier_schedule_entity?: string;
   humidifier_entity?: string;
   /** Sunlight on the room: W/m², lx or % (#303). */
   solar_sensor?: string;
