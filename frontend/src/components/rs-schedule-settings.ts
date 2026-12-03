@@ -61,6 +61,10 @@ export type ScheduleCardPart = "schedule" | "temperatures" | "price" | "manual";
 @customElement("rs-schedule-settings")
 export class RsScheduleSettings extends RsScheduleBase {
   @property({ attribute: false }) public schedules: ScheduleEntry[] = [];
+  /** Independent schedule purpose; defaults to the existing heating schedule. */
+  @property({ type: String }) public kind: "climate" | "dehumidifier" = "climate";
+  /** Optional maximum number of helpers (one for a room-local dehumidifier schedule). */
+  @property({ type: Number }) public maxSchedules = 0;
   /** Alias: parent passes .scheduleSelectorEntity, base uses selectorEntity. */
   @property({ type: String }) public set scheduleSelectorEntity(v: string) {
     this.selectorEntity = v;
@@ -111,7 +115,9 @@ export class RsScheduleSettings extends RsScheduleBase {
   @state() private _now = nowInZone(undefined);
   private _weekKey = "";
   private _clock?: ReturnType<typeof setInterval>;
-  protected readonly _kind = "climate";
+  protected get _kind(): "climate" | "dehumidifier" {
+    return this.kind;
+  }
 
   connectedCallback() {
     super.connectedCallback();
@@ -140,11 +146,19 @@ export class RsScheduleSettings extends RsScheduleBase {
     this._loadWeek();
   }
 
+  private _entryState(entityId: string, index: number, count: number) {
+    if (this.kind === "dehumidifier") {
+      const state = this.hass?.states?.[entityId]?.state;
+      return state === "on" ? "active" : state === "off" ? "inactive" : "unreachable";
+    }
+    return this._getScheduleState(index, count);
+  }
+
   /** Reads the active schedule again when it changes or its entity reports a new state. */
   private _loadWeek() {
     if (this.editing || !this.hass) return;
     const index = this.schedules.findIndex(
-      (_, i) => this._getScheduleState(i, this.schedules.length) === "active",
+      (schedule, i) => this._entryState(schedule.entity_id, i, this.schedules.length) === "active",
     );
     const eid = index >= 0 ? this.schedules[index].entity_id : "";
     const st = eid ? this.hass.states[eid] : undefined;
@@ -204,6 +218,32 @@ export class RsScheduleSettings extends RsScheduleBase {
 
   private _renderViewMode() {
     const l = this.hass.language;
+    if (this.kind === "dehumidifier") {
+      return this.schedules.length
+        ? this.schedules.map((schedule, index) => {
+            const state = this._entryState(schedule.entity_id, index, this.schedules.length);
+            return html`<rs-list-row
+              clickable
+              chevron
+              icon="mdi:water-percent"
+              .iconColor=${state === "active" ? "var(--primary-color)" : ""}
+              .heading=${this._getFriendlyName(schedule.entity_id)}
+              .secondary=${[
+                this._getStatusText(index, state),
+                this._usage(schedule.entity_id),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              @row-click=${(e: Event) => this._onEditClick(e, "schedule")}
+              @icon-click=${() => this._openEntityInfo(schedule.entity_id)}
+            ></rs-list-row>`;
+          })
+        : html`<rs-list-row clickable plain-icon variant="primary" icon="mdi:plus"
+            .heading=${localize("detail.dehumidifier_schedule.add", l)}
+            .secondary=${localize("schedule.no_schedules", l)}
+            @row-click=${(e: Event) => this._onEditClick(e, "schedule")}
+          ></rs-list-row>`;
+    }
     const hasMultiple = this.schedules.length >= 2;
     const unit = tempUnit(this.hass);
     const fmt = (c: number) => formatTempLocale(c, this.hass, 0, 1);
@@ -448,6 +488,9 @@ export class RsScheduleSettings extends RsScheduleBase {
 
   private _renderEditMode() {
     const l = this.hass.language;
+    if (this.kind === "dehumidifier") {
+      return html`${this._renderScheduleList()} ${this._renderAddSource()}`;
+    }
     return html`
       ${this._renderScheduleList()} ${this._renderAddSource()}
       ${this._renderSelectorSection(
@@ -466,6 +509,7 @@ export class RsScheduleSettings extends RsScheduleBase {
    */
   private _renderAddSource() {
     const l = this.hass.language;
+    if (this.maxSchedules > 0 && this.schedules.length >= this.maxSchedules) return nothing;
     const usedIds = new Set(this.schedules.map((s) => s.entity_id));
     return html`
       ${isAdmin(this.hass) ? this._renderCreate() : nothing}
@@ -520,7 +564,7 @@ export class RsScheduleSettings extends RsScheduleBase {
   private _openEditor(entityId: string) {
     this.dispatchEvent(
       new CustomEvent("open-schedule-editor", {
-        detail: { entityId },
+        detail: { entityId, kind: this.kind },
         bubbles: true,
         composed: true,
       }),
@@ -540,7 +584,7 @@ export class RsScheduleSettings extends RsScheduleBase {
     return html`
       <div class="schedule-list">
         ${this.schedules.map((schedule, index) => {
-          const state = this._getScheduleState(index, count);
+          const state = this._entryState(schedule.entity_id, index, count);
           return html`
             <div class="schedule-row ${state}">
               ${count >= 2 ? html`<span class="schedule-number">${index + 1}</span>` : nothing}

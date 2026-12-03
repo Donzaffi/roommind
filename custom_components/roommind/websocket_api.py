@@ -199,6 +199,7 @@ _ROOM_SAVE_FIELDS = (
     "humidity_max",
     "humidity_min",
     "dehumidifier_entity",
+    "dehumidifier_schedule_entity",
     "humidifier_entity",
     "solar_sensor",
     "room_fan_entity",
@@ -648,6 +649,9 @@ async def websocket_list_rooms(
         ),
         vol.Optional("dehumidifier_entity"): vol.Any(
             "", vol.All(str, vol.Match(rf"^({'|'.join(HUMIDITY_DEVICE_DOMAINS)})\.[a-z0-9_]+$"))
+        ),
+        vol.Optional("dehumidifier_schedule_entity"): vol.Any(
+            "", vol.All(str, vol.Match(r"^schedule\.[a-z0-9_]+$"))
         ),
         vol.Optional("humidifier_entity"): vol.Any(
             "", vol.All(str, vol.Match(rf"^({'|'.join(HUMIDITY_DEVICE_DOMAINS)})\.[a-z0-9_]+$"))

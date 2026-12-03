@@ -2,17 +2,24 @@ import { describe, expect, test } from "vitest";
 import type { RoomConfig } from "../types";
 import { roomNameOf, scheduleUsage, usageText } from "./schedule-usage";
 
-const room = (area_id: string, schedules: string[], covers: string[] = []): RoomConfig =>
+const room = (
+  area_id: string,
+  schedules: string[],
+  covers: string[] = [],
+  dehumidifier: string = "",
+): RoomConfig =>
   ({
     area_id,
     schedules: schedules.map((entity_id) => ({ entity_id })),
     cover_schedules: covers.map((entity_id) => ({ entity_id, mode: "force" })),
+    dehumidifier_schedule_entity: dehumidifier,
   }) as unknown as RoomConfig;
 
 const rooms = {
   kueche: room("kueche", ["schedule.a"]),
   bad: room("bad", ["schedule.a", "schedule.b"]),
   wohnzimmer: room("wohnzimmer", [], ["schedule.a", "schedule.c"]),
+  fitness: room("fitness", [], [], "schedule.a"),
 };
 const name = (id: string) => id.toUpperCase();
 
@@ -21,26 +28,28 @@ describe("scheduleUsage", () => {
     expect(scheduleUsage(rooms, "schedule.a")).toEqual({
       climate: ["kueche", "bad"],
       cover: ["wohnzimmer"],
+      dehumidifier: ["fitness"],
     });
-    expect(scheduleUsage(rooms, "schedule.x")).toEqual({ climate: [], cover: [] });
+    expect(scheduleUsage(rooms, "schedule.x")).toEqual({ climate: [], cover: [], dehumidifier: [] });
   });
 });
 
 describe("usageText", () => {
   test("overview: the rooms of its kind, the other kind named", () => {
     expect(usageText(rooms, "schedule.a", "climate", name, "de")).toBe(
-      "KUECHE, BAD · Rollläden: WOHNZIMMER",
+      "KUECHE, BAD · Rollläden: WOHNZIMMER · Entfeuchter: FITNESS",
     );
     expect(usageText(rooms, "schedule.c", "cover", name, "en")).toBe("WOHNZIMMER");
+    expect(usageText(rooms, "schedule.a", "dehumidifier", name, "en")).toBe("FITNESS");
   });
 
   test("a room's dialog leaves the room out and says who else uses it", () => {
     expect(usageText(rooms, "schedule.a", "climate", name, "de", "bad")).toBe(
-      "Auch in KUECHE · Rollläden: WOHNZIMMER",
+      "Auch in KUECHE · Rollläden: WOHNZIMMER · Entfeuchter: FITNESS",
     );
     expect(usageText(rooms, "schedule.b", "climate", name, "de", "bad")).toBe("");
     expect(usageText(rooms, "schedule.a", "cover", name, "en", "wohnzimmer")).toBe(
-      "Temperature: KUECHE, BAD",
+      "Temperature: KUECHE, BAD · Dehumidifier: FITNESS",
     );
   });
 });

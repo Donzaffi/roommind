@@ -212,3 +212,58 @@ def test_venting_rooms_persist_and_seed():
     assert not restarted.vented_before("bath")
     restarted.load_venting_rooms("garbage")
     assert not restarted.vented_before("bath")
+
+
+def test_claims_dehumidifier_schedule_blocks_only_dehumidification():
+    room = _room(
+        humidity_max=60,
+        humidity_min=40,
+        dehumidifier_entity=DEHUM,
+        humidifier_entity=HUM,
+        dehumidifier_schedule_entity="schedule.cellar_dehumidifier",
+    )
+    rooms = {"r": room}
+    states = {"r": {"humidity_high": True, "humidity_low": False}}
+
+    # Schedule off: no dehumidifier claim, but the humidifier's independent claim remains.
+    wanted, blocked = humidity_device_claims(
+        rooms, states, _states(**{"schedule.cellar_dehumidifier": "off"})
+    )
+    assert wanted == {HUM: False}
+    assert blocked == set()
+
+    # Schedule on: high humidity can claim the dehumidifier as before.
+    wanted, blocked = humidity_device_claims(
+        rooms, states, _states(**{"schedule.cellar_dehumidifier": "on"})
+    )
+    assert wanted == {DEHUM: True, HUM: False}
+    assert blocked == set()
+
+
+def test_claims_shared_dehumidifier_respects_each_rooms_schedule_independently():
+    rooms = {
+        "a": _room(
+            humidity_max=60,
+            dehumidifier_entity=DEHUM,
+            dehumidifier_schedule_entity="schedule.a",
+        ),
+        "b": _room(
+            humidity_max=60,
+            dehumidifier_entity=DEHUM,
+            dehumidifier_schedule_entity="schedule.b",
+        ),
+    }
+    states = {"a": {"humidity_high": True}, "b": {"humidity_high": True}}
+    wanted, _ = humidity_device_claims(
+        rooms, states, _states(**{"schedule.a": "off", "schedule.b": "on"})
+    )
+    assert wanted == {DEHUM: True}
+
+
+def test_claims_without_dehumidifier_schedule_keep_legacy_behavior():
+    rooms = {"r": _room(humidity_max=60, dehumidifier_entity=DEHUM)}
+    wanted, blocked = humidity_device_claims(
+        rooms, {"r": {"humidity_high": True}}, _states()
+    )
+    assert wanted == {DEHUM: True}
+    assert blocked == set()

@@ -70,6 +70,8 @@ export class RsBlockForm extends LitElement {
   @property({ type: String }) public blockKey = "";
   /** Block of a cover schedule: position instead of temperature. */
   @property({ type: Boolean }) public cover = false;
+  /** A time-only schedule has no temperature, cover position or preheat controls. */
+  @property({ type: Boolean }) public timeOnly = false;
   /** Every room uses the cover schedule only to allow shading: the position does not count. */
   @property({ type: Boolean }) public gateOnly = false;
   /** What the block's pre-heat choice controls in the rooms using it; "" hides it (no room starts early). */
@@ -241,9 +243,11 @@ export class RsBlockForm extends LitElement {
           : nothing
       }
       ${
-        this.cover
-          ? this._renderPosition()
-          : html`${this._renderTemperature()}${this.preheatSides ? this._renderPreheat() : nothing}`
+        this.timeOnly
+          ? nothing
+          : this.cover
+            ? this._renderPosition()
+            : html`${this._renderTemperature()}${this.preheatSides ? this._renderPreheat() : nothing}`
       }
       <div class="footer">
         <ha-button variant="danger" appearance="plain" @click=${this._onDelete}>

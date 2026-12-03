@@ -23,6 +23,7 @@ interface ScheduleItem {
   name: string;
   rooms: string[];
   coverRooms: string[];
+  dehumidifierRooms: string[];
 }
 
 @customElement("rs-schedule-overview")
@@ -48,6 +49,9 @@ export class RsScheduleOverview extends LitElement {
           name: (this.hass.states[entityId].attributes?.friendly_name as string) || entityId,
           rooms: rooms.filter((r) => uses(r.schedules)).map((r) => roomName(r.area_id)),
           coverRooms: rooms.filter((r) => uses(r.cover_schedules)).map((r) => roomName(r.area_id)),
+          dehumidifierRooms: rooms
+            .filter((r) => r.dehumidifier_schedule_entity === entityId)
+            .map((r) => roomName(r.area_id)),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name, lang));
@@ -57,13 +61,18 @@ export class RsScheduleOverview extends LitElement {
     const l = this.hass.language;
     const items = this._items();
     // Only for covers means not for the editor; a helper no room uses yet may become either
-    const covers = items.filter((i) => i.coverRooms.length && !i.rooms.length);
-    const rooms = items.filter((i) => !covers.includes(i));
+    const covers = items.filter(
+      (i) => i.coverRooms.length && !i.rooms.length && !i.dehumidifierRooms.length,
+    );
+    const dehumidifiers = items.filter(
+      (i) => i.dehumidifierRooms.length && !i.rooms.length && !i.coverRooms.length,
+    );
+    const rooms = items.filter((i) => !covers.includes(i) && !dehumidifiers.includes(i));
     return html`
       <rs-list-card .heading=${localize("schedules.rooms_title", l)}>
         ${
           rooms.length
-            ? rooms.map((i) => this._renderRow(i, false))
+            ? rooms.map((i) => this._renderRow(i, "climate"))
             : html`<p class="empty">${localize("schedules.empty", l)}</p>`
         }
         ${isAdmin(this.hass) ? this._renderCreate() : nothing}
@@ -71,20 +80,23 @@ export class RsScheduleOverview extends LitElement {
       ${
         covers.length
           ? html`<rs-list-card .heading=${localize("schedules.covers_title", l)}>
-              ${covers.map((i) => this._renderRow(i, true))}
+              ${covers.map((i) => this._renderRow(i, "cover"))}
             </rs-list-card>`
           : nothing
       }
+      ${dehumidifiers.length ? html`<rs-list-card .heading=${localize("schedules.dehumidifiers_title", l)}>
+        ${dehumidifiers.map((i) => this._renderRow(i, "dehumidifier"))}
+      </rs-list-card>` : nothing}
       <p class="note">${localize("schedules.note", l)}</p>
     `;
   }
 
-  private _renderRow(item: ScheduleItem, cover: boolean) {
+  private _renderRow(item: ScheduleItem, kind: "climate" | "cover" | "dehumidifier") {
     const l = this.hass.language;
     const used = usageText(
       this.rooms,
       item.entityId,
-      cover ? "cover" : "climate",
+      kind,
       roomNameOf(this.rooms, this.hass.areas),
       l,
     );
@@ -93,7 +105,13 @@ export class RsScheduleOverview extends LitElement {
       clickable
       chevron
       wrap
-      icon=${cover ? "mdi:blinds" : "mdi:calendar-clock"}
+      icon=${
+        kind === "cover"
+          ? "mdi:blinds"
+          : kind === "dehumidifier"
+            ? "mdi:water-percent"
+            : "mdi:calendar-clock"
+      }
       icon-label=${localize("detail.more_info", l)}
       .iconColor=${on ? "var(--primary-color)" : ""}
       .heading=${item.name}
@@ -101,7 +119,16 @@ export class RsScheduleOverview extends LitElement {
         .filter(Boolean)
         .join(" · ")}
       @row-click=${() =>
-        this._open(item.entityId, cover ? "cover" : item.rooms.length ? "climate" : "")}
+        this._open(
+          item.entityId,
+          kind === "cover"
+            ? "cover"
+            : kind === "dehumidifier"
+              ? "dehumidifier"
+              : item.rooms.length
+                ? "climate"
+                : "",
+        )}
       @icon-click=${() => this._moreInfo(item.entityId)}
     ></rs-list-row>`;
   }
@@ -167,7 +194,7 @@ export class RsScheduleOverview extends LitElement {
     </div>`;
   }
 
-  private _open(entityId: string, kind: "" | "climate" | "cover") {
+  private _open(entityId: string, kind: "" | "climate" | "cover" | "dehumidifier") {
     this.dispatchEvent(
       new CustomEvent("open-schedule-editor", {
         detail: { entityId, areaId: "", kind },
